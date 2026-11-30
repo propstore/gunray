@@ -28,8 +28,10 @@ from gunray import (
     RATIONAL,
     AnnotatedEvaluator,
     AnnotatedProgram,
+    AnnotationSolveLimitError,
     GunrayEvaluator,
     NonConvergentAnnotationError,
+    OrderedFieldSemiring,
     Program,
     SemiNaiveEvaluator,
     Semiring,
@@ -388,27 +390,236 @@ def test_natural_without_the_cycle_gives_the_paper_values() -> None:
 _OWNERSHIP = ["own(X, Y) :- stake(X, Y).", "own(X, Y) :- stake(X, Z), own(Z, Y)."]
 
 
-def test_two_company_cross_holding_refused() -> None:
+# The exact solve of linear cyclic components over an ordered field: the sum
+# over all derivation paths, (I - A)^-1 b, when every pivot of I - A is
+# positive under elimination without row exchanges (Fujimoto and Ranade 2004,
+# Corollary 3.2, p. 62; pivot k is a ratio of leading principal minors, p. 61).
+
+
+def test_two_company_cross_holding_solved_exactly() -> None:
     # A owns 3/5 of B and B owns 3/10 of A. The grounded system splits by the
     # owned company Y into two cycles, {own(A,A), own(B,A)} and
-    # {own(A,B), own(B,B)}. Naive evaluation over the rationals never reaches
-    # a fixpoint on either, so this step refuses. The later exact solver must
-    # return own = (I - S)^-1 S with S = [[0, 3/5], [3/10, 0]], det = 41/50:
-    #   own(A,B) = 30/41, own(A,A) = 9/41, own(B,A) = 15/41, own(B,B) = 9/41.
+    # {own(A,B), own(B,B)}. own = (I - S)^-1 S with S = [[0, 3/5], [3/10, 0]],
+    # det = 41/50 (computed by hand in reports/design-annotated-datalog.md).
     stakes = {("a", "b"): Fraction(3, 5), ("b", "a"): Fraction(3, 10)}
+    model = _evaluate({"stake": stakes}, _OWNERSHIP, RATIONAL)
+    assert model["own"] == {
+        ("a", "b"): Fraction(30, 41),
+        ("a", "a"): Fraction(9, 41),
+        ("b", "a"): Fraction(15, 41),
+        ("b", "b"): Fraction(9, 41),
+    }
+
+
+def test_divergent_rational_cycle_refused_at_a_non_positive_pivot() -> None:
+    # S = [[0, 2], [1, 0]]: cycle weight 2. I - S = [[1, -2], [-1, 1]] has
+    # pivots 1 and -1, so the series diverges; (I - S)^-1 S exists but is
+    # negative and must not be returned.
+    stakes = {("a", "b"): Fraction(2), ("b", "a"): Fraction(1)}
     with pytest.raises(NonConvergentAnnotationError) as raised:
         _evaluate({"stake": stakes}, _OWNERSHIP, RATIONAL)
     assert raised.value.atoms in {
         (GroundAtom("own", ("a", "a")), GroundAtom("own", ("b", "a"))),
         (GroundAtom("own", ("a", "b")), GroundAtom("own", ("b", "b"))),
     }
+    assert raised.value.reason is not None
+    assert "does not converge" in raised.value.reason
+    assert "pivot 2 of I - A" in raised.value.reason
+    assert "is -1, not positive" in raised.value.reason
 
 
-@pytest.mark.parametrize("semiring", [NATURAL, RATIONAL, PROVENANCE], ids=_SEMIRING_IDS[1:])
-def test_every_non_absorptive_semiring_refuses_a_cycle(semiring: Semiring[Any]) -> None:
+def test_rational_cycle_of_weight_one_refused_at_a_zero_pivot() -> None:
+    # Cycle weight 1: I - S = [[1, -1], [-1, 1]] has pivots 1 and 0.
+    stakes = {("a", "b"): Fraction(1), ("b", "a"): Fraction(1)}
+    with pytest.raises(NonConvergentAnnotationError) as raised:
+        _evaluate({"stake": stakes}, _OWNERSHIP, RATIONAL)
+    assert raised.value.reason is not None
+    assert "is 0, not positive" in raised.value.reason
+
+
+def test_negative_coefficient_in_a_rational_cycle_refused() -> None:
+    """Corollary 3.2 is for Z-matrices: every entry of A must be non-negative (p. 59)."""
+
+    stakes = {("a", "b"): Fraction(-1, 2), ("b", "a"): Fraction(1, 2)}
+    with pytest.raises(NonConvergentAnnotationError) as raised:
+        _evaluate({"stake": stakes}, _OWNERSHIP, RATIONAL)
+    assert raised.value.reason is not None
+    assert "negative coefficient" in raised.value.reason
+
+
+def test_three_company_ring_solved_exactly() -> None:
+    # A owns 1/2 of B, B owns 1/3 of C, C owns 1/4 of A. Cycle weight
+    # r = 1/24, so every path sum carries the factor 1/(1 - r) = 24/23
+    # (computed by hand as a geometric series).
+    stakes = {("a", "b"): Fraction(1, 2), ("b", "c"): Fraction(1, 3), ("c", "a"): Fraction(1, 4)}
+    model = _evaluate({"stake": stakes}, _OWNERSHIP, RATIONAL)
+    assert model["own"] == {
+        ("a", "b"): Fraction(12, 23),
+        ("a", "c"): Fraction(4, 23),
+        ("a", "a"): Fraction(1, 23),
+        ("b", "c"): Fraction(8, 23),
+        ("b", "a"): Fraction(2, 23),
+        ("b", "b"): Fraction(1, 23),
+        ("c", "a"): Fraction(6, 23),
+        ("c", "b"): Fraction(3, 23),
+        ("c", "c"): Fraction(1, 23),
+    }
+
+
+def test_rational_cycle_between_acyclic_parts_above_and_below() -> None:
+    # Below: stake is derived in a lower stratum, stake(b,a) through a fund.
+    # The cycle: a owns 1/2 of b, b owns 1/2 * 1/2 = 1/4 of a, r = 1/8.
+    # Above in the same stratum: d owns 1/5 of a and is owned by nobody, so
+    # own(d, .) are acyclic tuples that read the solved cycle. Above in a
+    # higher stratum: worth sums own times value. All computed by hand.
+    model = _evaluate(
+        {
+            "direct": {("a", "b"): Fraction(1, 2), ("d", "a"): Fraction(1, 5)},
+            "via": {("b", "f"): Fraction(1, 2)},
+            "fund": {("f", "a"): Fraction(1, 2)},
+            "value": {("a",): Fraction(10), ("b",): Fraction(20)},
+        },
+        [
+            "stake(X, Y) :- direct(X, Y).",
+            "stake(X, Y) :- via(X, Z), fund(Z, Y).",
+            *_OWNERSHIP,
+            "worth(X) :- own(X, Y), value(Y).",
+        ],
+        RATIONAL,
+    )
+    assert model["own"] == {
+        ("a", "b"): Fraction(4, 7),
+        ("b", "b"): Fraction(1, 7),
+        ("b", "a"): Fraction(2, 7),
+        ("a", "a"): Fraction(1, 7),
+        ("d", "a"): Fraction(8, 35),
+        ("d", "b"): Fraction(4, 35),
+    }
+    assert model["worth"] == {
+        ("a",): Fraction(90, 7),
+        ("b",): Fraction(40, 7),
+        ("d",): Fraction(32, 7),
+    }
+
+
+_WEIGHTED = ["x(I) :- c(I).", "x(I) :- w(I, J), x(J)."]
+_NAIVE_ROUNDS = 400
+_NAIVE_TOLERANCE = 1e-12
+
+
+@pytest.mark.property
+@settings(max_examples=60, deadline=None)
+@given(data=st.data())
+def test_random_contracting_cycles_equal_the_naive_limit(data: st.DataObject) -> None:
+    """Every row sum of A is at most 9/10 < 1, so naive iteration converges.
+
+    Bindel 2026, p. 2: a norm below 1 gives (I - A)^-1 = I + A + A^2 + ...;
+    the max row sum is such a norm (p. 1). After 400 rounds the remainder is
+    at most 0.9^400 times 10 max(b), below 1e-17, so the solve must match the
+    float iteration within 1e-12, and it must satisfy x = A x + b exactly.
+    """
+
+    size = data.draw(st.integers(min_value=2, max_value=4))
+    cap = Fraction(9, 10 * size)
+    weights: dict[tuple[int, int], Fraction] = {}
+    for i in range(size):
+        for j in range(size):
+            # The ring entries are positive, so the whole system is one cycle.
+            low = Fraction(1, 20 * size) if j == (i + 1) % size else Fraction(0)
+            weight = data.draw(
+                st.fractions(min_value=low, max_value=cap, max_denominator=20 * size)
+            )
+            if weight:
+                weights[(i, j)] = weight
+    constants = {
+        (i,): data.draw(st.fractions(min_value=Fraction(1, 10), max_value=1, max_denominator=10))
+        for i in range(size)
+    }
+    model = _evaluate({"c": constants, "w": weights}, _WEIGHTED, RATIONAL)
+    solved = [model["x"][(i,)] for i in range(size)]
+
+    for i in range(size):
+        assert solved[i] == constants[(i,)] + sum(
+            (weights.get((i, j), Fraction(0)) * solved[j] for j in range(size)), Fraction(0)
+        )
+
+    current = [0.0] * size
+    for _ in range(_NAIVE_ROUNDS):
+        current = [
+            float(constants[(i,)])
+            + sum(float(weights.get((i, j), 0)) * current[j] for j in range(size))
+            for i in range(size)
+        ]
+    for i in range(size):
+        assert abs(float(solved[i]) - current[i]) <= _NAIVE_TOLERANCE
+
+
+def test_nonlinear_rational_cycle_refused() -> None:
+    # path(a,a) :- path(a,b), path(b,a) has two body tuples inside the cycle.
+    edges = {("a", "b"): Fraction(1, 3), ("b", "a"): Fraction(1, 3)}
+    with pytest.raises(NonConvergentAnnotationError) as raised:
+        _evaluate({"edge": edges}, _NONLINEAR_PATH, RATIONAL)
+    assert raised.value.reason is not None
+    assert "not linear in its own tuples" in raised.value.reason
+
+
+def test_rational_cycle_above_the_size_limit_refused() -> None:
+    stakes = {("a", "b"): Fraction(3, 5), ("b", "a"): Fraction(3, 10)}
+    program = AnnotatedProgram({"stake": stakes}, _OWNERSHIP)
+    with pytest.raises(AnnotationSolveLimitError) as raised:
+        AnnotatedEvaluator().evaluate(program, semiring=RATIONAL, max_solve_size=1)
+    assert raised.value.limit == 1
+    assert len(raised.value.atoms) == 2
+    assert "exceeds the exact solve limit of 1" in str(raised.value)
+    model = AnnotatedEvaluator().evaluate(program, semiring=RATIONAL, max_solve_size=2)
+    assert model.facts["own"][("a", "b")] == Fraction(30, 41)
+
+
+class _ExactRationals:
+    """An ordered field defined outside the evaluator, to check it opts in structurally."""
+
+    @property
+    def zero(self) -> Fraction:
+        return Fraction(0)
+
+    @property
+    def one(self) -> Fraction:
+        return Fraction(1)
+
+    @property
+    def stability(self) -> Stability:
+        return "none"
+
+    def add(self, left: Fraction, right: Fraction) -> Fraction:
+        return left + right
+
+    def mul(self, left: Fraction, right: Fraction) -> Fraction:
+        return left * right
+
+    def sub(self, left: Fraction, right: Fraction) -> Fraction:
+        return left - right
+
+    def div(self, left: Fraction, right: Fraction) -> Fraction:
+        return left / right
+
+    def positive(self, value: Fraction) -> bool:
+        return value > 0
+
+
+def test_any_ordered_field_semiring_gets_the_exact_solve() -> None:
+    semiring = _ExactRationals()
+    assert isinstance(semiring, OrderedFieldSemiring)
+    stakes = {("a", "b"): Fraction(3, 5), ("b", "a"): Fraction(3, 10)}
+    assert _evaluate({"stake": stakes}, _OWNERSHIP, semiring)["own"][("a", "b")] == Fraction(30, 41)
+
+
+@pytest.mark.parametrize("semiring", [NATURAL, PROVENANCE], ids=["natural", "provenance"])
+def test_natural_and_provenance_still_refuse_a_cycle(semiring: Semiring[Any]) -> None:
     stakes = {("a", "b"): semiring.one, ("b", "a"): semiring.one}
-    with pytest.raises(NonConvergentAnnotationError):
+    with pytest.raises(NonConvergentAnnotationError) as raised:
         _evaluate({"stake": stakes}, _OWNERSHIP, semiring)
+    assert raised.value.reason is None
+    assert "not absorptive" in str(raised.value)
 
 
 def test_boolean_iterates_on_a_cycle() -> None:

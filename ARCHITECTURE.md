@@ -173,9 +173,11 @@ Top-level surface under `src/gunray/`:
   `NATURAL`, `RATIONAL`, `PROVENANCE` instances. Grounds each stratum
   with the shared semi-naive rewrite, then computes annotations by
   ground strongly connected component in dependency order; a cyclic
-  component iterates under an absorptive semiring and raises
-  `NonConvergentAnnotationError` otherwise (Abo Khamis et al. 2021
-  Theorem 1.2 p. 5).
+  component iterates under an absorptive semiring, is solved exactly as
+  (I - A)^-1 b under an `OrderedFieldSemiring` (`RATIONAL`) when it is
+  linear and every pivot of I - A is positive (Fujimoto and Ranade 2004
+  Corollary 3.2 p. 62), and raises `NonConvergentAnnotationError`
+  otherwise (Abo Khamis et al. 2021 Theorem 1.2 p. 5).
 - [`closure.py`](src/gunray/closure.py) — KLM rational / lexicographic
   / relevant closure plus `Or` for the propositional fragment.
 - [`conformance_adapter.py`](src/gunray/conformance_adapter.py) —
