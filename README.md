@@ -259,15 +259,58 @@ Mapping that polynomial through any semiring homomorphism
 (`provenance_semiring.evaluate`) gives the same answer as evaluating in
 the target semiring directly (Green et al. 2007, Proposition 3.5, p. 3).
 
-Cycles in the ground data are refused. When ground tuples depend on each
-other in a loop, as in two companies holding stakes in each other, naive
-evaluation over `NATURAL`, `RATIONAL` or `PROVENANCE` never reaches a
-fixpoint (Abo Khamis et al. 2021, Theorem 1.2, p. 5; Example 4.2, p. 22),
-so the evaluator raises `NonConvergentAnnotationError` naming the tuples
-of the loop. `BOOLEAN` is absorptive (1 + a = 1) and iterates to its
-fixpoint. Negated atoms must name a lower stratum and only filter
-matches. Comparisons read key columns only, since a value is not a
-column.
+When ground tuples depend on each other in a loop, as in two companies
+holding stakes in each other, naive evaluation over `NATURAL`, `RATIONAL`
+or `PROVENANCE` never reaches a fixpoint (Abo Khamis et al. 2021,
+Theorem 1.2, p. 5; Example 4.2, p. 22). What happens then depends on the
+semiring:
+
+- `BOOLEAN` is absorptive (1 + a = 1) and iterates to its fixpoint.
+- `RATIONAL` solves the loop exactly when every rule instance has at most
+  one body tuple inside it. The loop's equations are then x = A x + b,
+  and the answer is (I - A)^-1 b, computed in exact `Fraction`s:
+
+  ```python
+  stakes = {("a", "b"): Fraction(3, 5), ("b", "a"): Fraction(3, 10)}
+  model = AnnotatedEvaluator().evaluate(
+      AnnotatedProgram(facts={"stake": stakes}, rules=ownership),
+      semiring=RATIONAL,
+  )
+  # own(a, b) == 30/41, own(a, a) == 9/41, own(b, a) == 15/41, own(b, b) == 9/41
+  ```
+
+  The solve checks, before answering, that every coefficient is
+  non-negative and that elimination of I - A without row exchanges meets
+  only positive pivots. For I minus a non-negative matrix that is
+  necessary and sufficient for (I - A)^-1 to be non-negative (Fujimoto and
+  Ranade 2004, Corollary 3.2, p. 62), and by the Hawkins-Simon theorem as
+  Caravelli 2025 states it (pp. 141-142) the series then converges to
+  that inverse; Caravelli gives the step from a failed pivot to a
+  divergent series only as a proof sketch (p. 142). A zero or negative
+  pivot raises `NonConvergentAnnotationError` saying the sum does not
+  converge. A loop with two body tuples inside it in one rule instance
+  (`path(X, Y) :- path(X, Z), path(Z, Y).` on cyclic data) is not linear
+  and is refused. A loop of more than `max_solve_size` ground tuples
+  (default 100; the cost grows faster than the cube of the size) raises
+  `AnnotationSolveLimitError`; pass a larger `max_solve_size` to
+  `AnnotatedEvaluator.evaluate` to allow it.
+- `NATURAL` and `PROVENANCE` raise `NonConvergentAnnotationError` naming
+  the tuples of the loop.
+
+What the `RATIONAL` answer on a loop is: the sum over all derivation
+paths. In ownership terms that is what Vitali, Glattfelder and Battiston
+2011 call integrated ownership (SI p. 17), and they say it overestimates
+control when there are cycles (p. 18): `own(a, a) = 9/41` above is a's
+stake in itself through the loop. They give a corrected figure that
+removes those self-loops (Eq. 12-15, p. 21); Gunray does not compute it.
+The values are not claimed to sum to any total.
+
+A semiring opts in to the exact solve by implementing
+`OrderedFieldSemiring`, which adds the field's `sub`, `div` and
+`positive` to the `Semiring` protocol.
+
+Negated atoms must name a lower stratum and only filter matches.
+Comparisons read key columns only, since a value is not a column.
 
 ## Compare marking policies
 

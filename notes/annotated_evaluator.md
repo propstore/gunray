@@ -50,3 +50,46 @@ absorptive (Theorem 1.2 p. 5), otherwise `NonConvergentAnnotationError`.
 - Exact `RATIONAL` solve: a branch before the raise in
   `_annotate_stratum` for cyclic components, Gauss-Jordan in `Fraction`.
   The exact cross-holding answers are in `tests/test_annotated.py`.
+
+## 2026-11-29: exact solve of linear cyclic components (design item 4)
+
+**Branch:** `feat/rational-cycle-solve`. Sources:
+`reports/sources-rational-loop-solve.md` and the notes it names.
+
+- `OrderedFieldSemiring` (sub-protocol of `Semiring`: `sub`, `div`,
+  `positive`), runtime-checkable; `RATIONAL` implements it. One new
+  branch in `_annotate_stratum` calls `_solve_linear_component`.
+  `stability` stays `"none"` for `RATIONAL`: naive iteration still does
+  not terminate, the solve replaces it. A flag alone could not be acted
+  on without the evaluator hard-coding `Fraction` arithmetic; the
+  sub-protocol carries the operations and leaves `Semiring` unchanged.
+- Validity: A >= 0 entrywise, then elimination of I - A in sorted node
+  order, no row exchanges, every pivot > 0 (Fujimoto and Ranade 2004,
+  Corollary 3.2, p. 62; pivot = ratio of leading principal minors,
+  p. 61). The divergence direction (failed pivot means the series
+  diverges) rests on Caravelli 2025 p. 142, a proof sketch only.
+- Refusals: non-positive pivot, negative coefficient, a rule instance
+  with two or more body tuples inside the component (not linear): all
+  `NonConvergentAnnotationError` with a `reason`. Component larger than
+  `max_solve_size`: `AnnotationSolveLimitError`.
+- The answer is the all-derivation-paths sum (integrated ownership,
+  Vitali et al. 2011 SI p. 17), which overstates control on loops
+  (p. 18); the self-loop correction (p. 21) is not computed.
+
+Timings behind `DEFAULT_MAX_SOLVE_SIZE = 100` (whole `evaluate` call on
+`x(I) :- c(I). x(I) :- w(I, J), x(J).`, Python 3.12, this machine):
+
+| component | tuples | seconds | largest denominator |
+|---|---|---|---|
+| dense, w(i,j) = k/(10n), k in 1..9 | 10 | 0.01 | 20 digits |
+| dense | 25 | 0.04 | 59 digits |
+| dense | 50 | 0.26 | 134 digits |
+| dense | 75 | 0.98 | 215 digits |
+| dense | 100 | 2.75 | 300 digits |
+| dense | 150 | 13.84 | 476 digits |
+| dense | 200 | 42.15 | 659 digits |
+| ring, w(i, i+1 mod n) = 1/2 | 100 | 0.03 | |
+| ring | 1000 | 2.70 | |
+| ring | 3000 | 28.89 | |
+
+Dense cost grows faster than n^3 because the denominators grow with n.

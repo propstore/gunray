@@ -9,6 +9,7 @@ from .annotated import (
     AnnotatedEvaluator,
     AnnotatedModel,
     AnnotatedProgram,
+    OrderedFieldSemiring,
     Semiring,
 )
 from .answer import Answer
@@ -36,7 +37,7 @@ from .dialectic import (
     render_tree_mermaid,
 )
 from .disagreement import complement, disagrees, strict_closure
-from .errors import DuplicateRuleId, NonConvergentAnnotationError
+from .errors import AnnotationSolveLimitError, DuplicateRuleId, NonConvergentAnnotationError
 from .evaluator import SemiNaiveEvaluator
 from .grounding import (
     GroundingInspection,
@@ -84,6 +85,7 @@ __all__ = [
     "AnnotatedEvaluator",
     "AnnotatedModel",
     "AnnotatedProgram",
+    "AnnotationSolveLimitError",
     "Answer",
     "Argument",
     "BOOLEAN",
@@ -119,6 +121,7 @@ __all__ = [
     "NATURAL",
     "NegationSemantics",
     "NonConvergentAnnotationError",
+    "OrderedFieldSemiring",
     "PROVENANCE",
     "PreferenceComparison",
     "PreferenceCriterion",
