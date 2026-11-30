@@ -208,10 +208,11 @@ dispatcher.
 value from a commutative semiring. A rule body multiplies the values of
 the facts it joins, and every derivation of a tuple adds its product to
 that tuple's value (Green, Karvounarakis, Tannen 2007, Definition 3.2,
-p. 2). Four semirings ship: `BOOLEAN` (ordinary sets), `NATURAL` (number
-of derivations), `RATIONAL` (exact non-negative `Fraction`s) and
-`PROVENANCE` (provenance polynomials from
-[`provenance-semiring`](https://github.com/propstore/provenance-semiring)).
+p. 2). Five semirings ship: `BOOLEAN` (ordinary sets), `NATURAL` (number
+of derivations), `RATIONAL` (exact non-negative `Fraction`s),
+`PROVENANCE` (provenance polynomials) and `WHY` (minimal witness sets),
+the last two from
+[`provenance-semiring`](https://github.com/propstore/provenance-semiring).
 
 Indirect stakes along a chain of holdings, exactly:
 
@@ -259,13 +260,37 @@ Mapping that polynomial through any semiring homomorphism
 (`provenance_semiring.evaluate`) gives the same answer as evaluating in
 the target semiring directly (Green et al. 2007, Proposition 3.5, p. 3).
 
+Which sets of input facts suffice, on any data, cycles included: annotate
+each fact with its own source variable as a `MinimalWitnessBasis` and
+evaluate in `WHY`. Each derived tuple gets the minimal sets of input facts
+from which it is derived; counts and repeated use are dropped.
+
+```python
+from provenance_semiring import MinimalWitnessBasis, derive_source_variable_id
+
+from gunray import WHY
+
+w = {
+    row: MinimalWitnessBasis.variable(derive_source_variable_id("stake", repr(row), "filing"))
+    for row in [("a", "b"), ("b", "a")]  # a holds a stake in b, and b in a
+}
+model = AnnotatedEvaluator().evaluate(
+    AnnotatedProgram(facts={"stake": w}, rules=ownership),
+    semiring=WHY,
+)
+# model.facts["own"][("a", "a")] == w[("a", "b")] * w[("b", "a")]
+# model.facts["own"][("a", "b")] == w[("a", "b")]
+```
+
 When ground tuples depend on each other in a loop, as in two companies
 holding stakes in each other, naive evaluation over `NATURAL`, `RATIONAL`
 or `PROVENANCE` never reaches a fixpoint (Abo Khamis et al. 2021,
 Theorem 1.2, p. 5; Example 4.2, p. 22). What happens then depends on the
 semiring:
 
-- `BOOLEAN` is absorptive (1 + a = 1) and iterates to its fixpoint.
+- `BOOLEAN` and `WHY` are absorptive (1 + a = 1, p. 25) and iterate to
+  their fixpoint, within as many rounds as the loop has tuples
+  (Theorem 1.2, p. 5).
 - `RATIONAL` solves the loop exactly when every rule instance has at most
   one body tuple inside it. The loop's equations are then x = A x + b,
   and the answer is (I - A)^-1 b, computed in exact `Fraction`s:

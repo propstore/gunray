@@ -93,3 +93,25 @@ Timings behind `DEFAULT_MAX_SOLVE_SIZE = 100` (whole `evaluate` call on
 | ring | 3000 | 28.89 | |
 
 Dense cost grows faster than n^3 because the denominators grow with n.
+
+## 2026-11-29: `WHY` on cycles (design item 3, branch `feat/why-on-cycles`)
+
+- `WHY: Semiring[MinimalWitnessBasis]` in `annotated.py`, stability
+  `"absorptive"`, operations delegated to provenance-semiring 0.2.0's
+  `MinimalWitnessBasis`. `_annotate_stratum` is unchanged: the existing
+  absorptive branch iterates `WHY` on cyclic components.
+- Inputs are named as for `PROVENANCE`: each fact is annotated with
+  `MinimalWitnessBasis.variable(derive_source_variable_id(...))`.
+- On cycles: `NATURAL` and `PROVENANCE` refuse, `BOOLEAN` and `WHY`
+  iterate, `RATIONAL` solves linear components (section above).
+- Tests in `tests/test_annotated_why.py`: semiring laws and 0-stability
+  on the instance; equality with the minimal-witness image of
+  `PROVENANCE` on acyclic data (Green Proposition 3.5); on cyclic data,
+  witnesses are minimal and sufficient (checked in `BOOLEAN` on the
+  reduced input) and, on small generated graphs, exactly the minimal
+  deriving subsets of the input; the round bound of Theorem 1.2 holds
+  and is met with equality on a single cycle.
+- Round count: the loop makes one more pass than the number of rounds
+  that change a value, the pass that confirms the fixpoint. The bound
+  in the docstring (component size) is on the changing rounds, as in
+  Theorem 1.2 ("converges in N steps": J(N) = J(N+1)).

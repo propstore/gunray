@@ -47,7 +47,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Generic, Literal, Protocol, TypeVar, cast, runtime_checkable
 
-from provenance_semiring import ProvenancePolynomial
+from provenance_semiring import MinimalWitnessBasis, ProvenancePolynomial
 
 from ._internal import (
     RelationModel,
@@ -240,10 +240,44 @@ class _ProvenanceSemiring:
         return left * right
 
 
+class _WhySemiring:
+    """Why-provenance: provenance-semiring's ``MinimalWitnessBasis``.
+
+    A value is an antichain of witnesses, each a set of source variables
+    (the minimal witness basis; the dependency cites Buneman, Khanna, Tan
+    2001, Definition 7, p. 325). Zero is the empty basis, one the basis
+    holding the empty witness; ``+`` is union then minimisation, ``*``
+    pairwise union then minimisation. It is a commutative
+    semiring in the sense of Abo Khamis et al. 2021, Definition 2.1, pp. 6-7,
+    and 0-stable, 1 + a = 1, since the empty witness is a subset of every
+    witness (p. 25). Cycles therefore iterate: naive evaluation converges in
+    at most N steps (Theorem 1.2, p. 5).
+    """
+
+    @property
+    def zero(self) -> MinimalWitnessBasis:
+        return MinimalWitnessBasis.zero()
+
+    @property
+    def one(self) -> MinimalWitnessBasis:
+        return MinimalWitnessBasis.one()
+
+    @property
+    def stability(self) -> Stability:
+        return "absorptive"
+
+    def add(self, left: MinimalWitnessBasis, right: MinimalWitnessBasis) -> MinimalWitnessBasis:
+        return left + right
+
+    def mul(self, left: MinimalWitnessBasis, right: MinimalWitnessBasis) -> MinimalWitnessBasis:
+        return left * right
+
+
 BOOLEAN: Semiring[bool] = _BooleanSemiring()
 NATURAL: Semiring[int] = _NaturalSemiring()
 RATIONAL: OrderedFieldSemiring[Fraction] = _RationalSemiring()
 PROVENANCE: Semiring[ProvenancePolynomial] = _ProvenanceSemiring()
+WHY: Semiring[MinimalWitnessBasis] = _WhySemiring()
 
 
 @dataclass(frozen=True, slots=True)
