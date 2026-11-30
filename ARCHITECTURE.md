@@ -8,13 +8,15 @@ in [`reviews/2026-04-16-full-review/`](reviews/2026-04-16-full-review/).
 ## Overview
 
 `GunrayEvaluator` ([`adapter.py`](src/gunray/adapter.py)) dispatches on
-input type over three engines:
+input type over four engines:
 `DefeasibleEvaluator` ([`defeasible.py`](src/gunray/defeasible.py))
 for the García & Simari 2004 DeLP pipeline on `DefeasibleTheory`;
 `SemiNaiveEvaluator` ([`evaluator.py`](src/gunray/evaluator.py)) for
 stratified Datalog on `Program`; `ClosureEvaluator`
 ([`closure.py`](src/gunray/closure.py)) for KLM closure on the
-propositional fragment. A strict-only fast path routes degenerate
+propositional fragment; `AnnotatedEvaluator`
+([`annotated.py`](src/gunray/annotated.py)) for semiring-annotated
+Datalog on `AnnotatedProgram`. A strict-only fast path routes degenerate
 defeasible theories into the Datalog engine — see below.
 
 ## The DeLP pipeline
@@ -159,11 +161,21 @@ The default remains García/Simari projection.
 Top-level surface under `src/gunray/`:
 
 - [`adapter.py`](src/gunray/adapter.py) — `GunrayEvaluator`,
-  dispatcher over `Program` / `DefeasibleTheory` / closure policies.
+  dispatcher over `Program` / `DefeasibleTheory` / closure policies /
+  `AnnotatedProgram`.
 - [`defeasible.py`](src/gunray/defeasible.py) — the García/Simari
   argument-and-tree pipeline plus the strict-only fast path.
 - [`evaluator.py`](src/gunray/evaluator.py) — semi-naive Datalog
   engine with stratified negation.
+- [`annotated.py`](src/gunray/annotated.py) — `AnnotatedEvaluator`:
+  positive stratified Datalog over K-relations (Green et al. 2007
+  Def 3.2 p. 2), with the `Semiring` protocol and the `BOOLEAN`,
+  `NATURAL`, `RATIONAL`, `PROVENANCE` instances. Grounds each stratum
+  with the shared semi-naive rewrite, then computes annotations by
+  ground strongly connected component in dependency order; a cyclic
+  component iterates under an absorptive semiring and raises
+  `NonConvergentAnnotationError` otherwise (Abo Khamis et al. 2021
+  Theorem 1.2 p. 5).
 - [`closure.py`](src/gunray/closure.py) — KLM rational / lexicographic
   / relevant closure plus `Or` for the propositional fragment.
 - [`conformance_adapter.py`](src/gunray/conformance_adapter.py) —

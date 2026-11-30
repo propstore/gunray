@@ -1,6 +1,16 @@
 """Public package surface for Gunray."""
 
 from .adapter import GunrayEvaluator
+from .annotated import (
+    BOOLEAN,
+    NATURAL,
+    PROVENANCE,
+    RATIONAL,
+    AnnotatedEvaluator,
+    AnnotatedModel,
+    AnnotatedProgram,
+    Semiring,
+)
 from .answer import Answer
 from .anytime import EnumerationExceeded
 from .arguments import Argument, build_arguments, is_subargument
@@ -26,7 +36,7 @@ from .dialectic import (
     render_tree_mermaid,
 )
 from .disagreement import complement, disagrees, strict_closure
-from .errors import DuplicateRuleId
+from .errors import DuplicateRuleId, NonConvergentAnnotationError
 from .evaluator import SemiNaiveEvaluator
 from .grounding import (
     GroundingInspection,
@@ -71,8 +81,12 @@ from .trace import (
 from .types import Constant, GroundAtom, GroundDefeasibleRule, Variable
 
 __all__ = [
+    "AnnotatedEvaluator",
+    "AnnotatedModel",
+    "AnnotatedProgram",
     "Answer",
     "Argument",
+    "BOOLEAN",
     "ClosurePolicy",
     "CompositePreference",
     "ConditionalDatabase",
@@ -102,14 +116,19 @@ __all__ = [
     "GunrayEvaluator",
     "MarkingPolicy",
     "Model",
+    "NATURAL",
     "NegationSemantics",
+    "NonConvergentAnnotationError",
+    "PROVENANCE",
     "PreferenceComparison",
     "PreferenceCriterion",
     "Program",
     "ProjectionSemantics",
+    "RATIONAL",
     "Rule",
     "Scalar",
     "SemiNaiveEvaluator",
+    "Semiring",
     "SuperiorityPreference",
     "TraceConfig",
     "TrivialPreference",

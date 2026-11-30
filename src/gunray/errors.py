@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .types import GroundAtom
+
 
 class GunrayError(Exception):
     """Base class for evaluator errors."""
@@ -50,3 +52,27 @@ class DuplicateRuleId(GunrayError):
     """Raised when a defeasible theory repeats a rule id across sections."""
 
     code = "duplicate_rule_id"
+
+
+class NonConvergentAnnotationError(GunrayError):
+    """Raised when annotated evaluation meets a ground cycle it cannot finish.
+
+    Naive evaluation over a semiring that is not stable never reaches a
+    fixpoint on a cycle: over N the values on the cycle grow without bound
+    (Abo Khamis et al. 2021, Example 4.2, p. 22; Theorem 1.2, p. 5).
+    ``atoms`` are the ground tuples of the strongly connected component.
+    """
+
+    code = "non_convergent_annotation"
+
+    def __init__(self, atoms: tuple[GroundAtom, ...]) -> None:
+        self.atoms = atoms
+        named = ", ".join(
+            f"{atom.predicate}({', '.join(repr(value) for value in atom.arguments)})"
+            for atom in atoms
+        )
+        super().__init__(
+            "Annotated evaluation does not terminate on a cyclic component under a "
+            "semiring that is not absorptive (Abo Khamis et al. 2021, Theorem 1.2, "
+            f"p. 5): {named}"
+        )
