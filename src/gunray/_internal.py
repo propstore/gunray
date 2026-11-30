@@ -432,7 +432,11 @@ def _validate_program(
     arities: ArityMap = {}
 
     for predicate, rows in facts.items():
-        row_arity = 0 if not rows else len(next(iter(rows)))
+        if not rows:
+            # An empty relation carries no evidence about its arity; the rules
+            # that use the predicate, if any, fix it.
+            continue
+        row_arity = len(next(iter(rows)))
         _check_arity(arities, predicate, row_arity)
         for row in rows:
             if len(row) != row_arity:
