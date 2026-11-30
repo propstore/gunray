@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import replace
-from typing import cast, overload
+from typing import Any, TypeVar, cast, overload
 
 from ._internal import _answer_from_model
+from .annotated import AnnotatedEvaluator, AnnotatedModel, AnnotatedProgram, Semiring
 from .answer import Answer
 from .closure import ClosureEvaluator
 from .defeasible import DefeasibleEvaluator
@@ -25,6 +26,8 @@ from .schema import (
 from .trace import DatalogTrace, DefeasibleTrace, TraceConfig
 from .types import GroundAtom
 
+K = TypeVar("K")
+
 
 class GunrayEvaluator:
     """Dispatch Gunray inputs to the right engine."""
@@ -33,6 +36,7 @@ class GunrayEvaluator:
         self._datalog = SemiNaiveEvaluator()
         self._defeasible = DefeasibleEvaluator()
         self._closure = ClosureEvaluator()
+        self._annotated = AnnotatedEvaluator()
         self._bridge: object | None = None
 
     def _suite_bridge(self) -> object:
@@ -63,9 +67,17 @@ class GunrayEvaluator:
         max_arguments: int | None = None,
     ) -> DefeasibleModel: ...
 
+    @overload
     def evaluate(
         self,
-        item: Program | DefeasibleTheory,
+        item: AnnotatedProgram[K],
+        *,
+        semiring: Semiring[K],
+    ) -> AnnotatedModel[K]: ...
+
+    def evaluate(
+        self,
+        item: Program | DefeasibleTheory | AnnotatedProgram[Any],
         *,
         marking_policy: MarkingPolicy = MarkingPolicy.BLOCKING,
         closure_policy: ClosurePolicy | None = None,
@@ -73,7 +85,14 @@ class GunrayEvaluator:
         negation_semantics: NegationSemantics = NegationSemantics.SAFE,
         projection_semantics: ProjectionSemantics = ProjectionSemantics.GARCIA,
         max_arguments: int | None = None,
-    ) -> Model | DefeasibleModel:
+        semiring: Semiring[Any] | None = None,
+    ) -> Model | DefeasibleModel | AnnotatedModel[Any]:
+        if isinstance(item, AnnotatedProgram):
+            if semiring is None:
+                raise ValueError("AnnotatedProgram evaluation requires a semiring")
+            return self._annotated.evaluate(item, semiring=semiring)
+        if semiring is not None:
+            raise ValueError("semiring applies only to AnnotatedProgram evaluation")
         if isinstance(item, Program):
             return self._datalog.evaluate(item, negation_semantics=negation_semantics)
         if isinstance(item, DefeasibleTheory):

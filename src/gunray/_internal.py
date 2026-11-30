@@ -557,6 +557,39 @@ def _iter_matches_from(
         _rollback_binding(binding, changes)
 
 
+def _seminaive_delta_overrides(
+    rule: Rule,
+    stratum_predicates: set[str],
+    delta: RelationModel,
+    previous_only: RelationModel,
+) -> Iterator[tuple[int, RelationOverrides]]:
+    """Yield the semi-naive body rewrites of ``rule`` for one iteration.
+
+    One rewrite per body position whose predicate is in the current stratum
+    and has a non-empty delta: that position reads the delta, earlier
+    recursive positions read only rows older than the delta, and later ones
+    read the full relation. Every body match that uses at least one delta row
+    is produced by exactly one rewrite: the one at its first delta position.
+    This is the semi-naive differentiation of Abiteboul, Hull, and Vianu
+    (1995), Foundations of Databases, Ch. 13.
+    """
+
+    recursive_positions = [
+        index
+        for index, atom in enumerate(rule.positive_body)
+        if atom.predicate in stratum_predicates
+    ]
+    for delta_offset, delta_position in enumerate(recursive_positions):
+        delta_rows = delta.get(rule.positive_body[delta_position].predicate)
+        if delta_rows is None or not delta_rows:
+            continue
+        overrides: RelationOverrides = {delta_position: delta_rows}
+        for earlier_position in recursive_positions[:delta_offset]:
+            earlier_atom = rule.positive_body[earlier_position]
+            overrides[earlier_position] = previous_only[earlier_atom.predicate]
+        yield delta_position, overrides
+
+
 def _order_positive_body(
     atoms: tuple[Atom, ...],
     model: RelationModel,

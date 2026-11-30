@@ -26,6 +26,7 @@ name = "gunray"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "provenance-semiring" },
     { name = "pyyaml" },
 ]
 
@@ -44,6 +45,7 @@ dev = [
 requires-dist = [
     { name = "datalog-conformance", marker = "extra == 'dev'", git = "https://github.com/ctoth/datalog-conformance-suite?rev=4d51b37af435cd9bdd7cf3c06aa90b3729c82575" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.0" },
+    { name = "provenance-semiring", git = "https://github.com/propstore/provenance-semiring.git?rev=3cfdd459069342b9ddd7f75ed2dbb41335a7cd72" },
     { name = "pyright", marker = "extra == 'dev'", specifier = ">=1.1.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-timeout", marker = "extra == 'dev'", specifier = ">=2.3.1" },
@@ -100,6 +102,11 @@ sdist = { url = "https://files.pythonhosted.org/packages/f9/e2/3e91f31a7d2b083fe
 wheels = [
     { url = "https://files.pythonhosted.org/packages/54/20/4d324d65cc6d9205fabedc306948156824eb9f0ee1633355a8f7ec5c66bf/pluggy-1.6.0-py3-none-any.whl", hash = "sha256:e920276dd6813095e9377c0bc5566d94c932c33b27a3e3945d8389c374dd4746", size = 20538, upload-time = "2025-05-15T12:30:06.134Z" },
 ]
+
+[[package]]
+name = "provenance-semiring"
+version = "0.2.0"
+source = { git = "https://github.com/propstore/provenance-semiring.git?rev=3cfdd459069342b9ddd7f75ed2dbb41335a7cd72#3cfdd459069342b9ddd7f75ed2dbb41335a7cd72" }
 
 [[package]]
 name = "pygments"

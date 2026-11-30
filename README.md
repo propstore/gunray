@@ -172,7 +172,7 @@ Start the interactive shell with `uv run python -m gunray`. It can load and save
 YAML/JSON theories, inspect schema sections, answer queries, render
 explanations and trees, and incrementally add or remove schema-backed rules.
 
-## Three evaluators, one dispatcher
+## Four evaluators, one dispatcher
 
 `GunrayEvaluator.evaluate` dispatches on the input type.
 
@@ -182,6 +182,8 @@ explanations and trees, and incrementally add or remove schema-backed rules.
   choice of negation semantics (see below).
 - **Propositional defaults** → KLM rational / lexicographic / relevant
   closure via `gunray.closure.ClosureEvaluator`.
+- **`AnnotatedProgram`** with `semiring=...` → positive Datalog over
+  semiring-annotated facts (see the next section).
 
 ```python
 from gunray import GunrayEvaluator, Program
@@ -196,8 +198,76 @@ model = GunrayEvaluator().evaluate(Program(
 # model.facts["path"] == {("a", "b"), ("b", "c"), ("a", "c")}
 ```
 
-`DefeasibleEvaluator`, `SemiNaiveEvaluator`, and `ClosureEvaluator` are
-exported directly if you'd rather skip the dispatcher.
+`DefeasibleEvaluator`, `SemiNaiveEvaluator`, `ClosureEvaluator`, and
+`AnnotatedEvaluator` are exported directly if you'd rather skip the
+dispatcher.
+
+## Annotated Datalog: stakes, counts, provenance
+
+`AnnotatedEvaluator` reads the same rule text over facts that carry a
+value from a commutative semiring. A rule body multiplies the values of
+the facts it joins, and every derivation of a tuple adds its product to
+that tuple's value (Green, Karvounarakis, Tannen 2007, Definition 3.2,
+p. 2). Four semirings ship: `BOOLEAN` (ordinary sets), `NATURAL` (number
+of derivations), `RATIONAL` (exact non-negative `Fraction`s) and
+`PROVENANCE` (provenance polynomials from
+[`provenance-semiring`](https://github.com/propstore/provenance-semiring)).
+
+Indirect stakes along a chain of holdings, exactly:
+
+```python
+from fractions import Fraction
+
+from gunray import RATIONAL, AnnotatedEvaluator, AnnotatedProgram
+
+ownership = [
+    "own(X, Y) :- stake(X, Y).",
+    "own(X, Y) :- stake(X, Z), own(Z, Y).",
+]
+stakes = {
+    ("a", "b"): Fraction(1, 2),
+    ("b", "c"): Fraction(2, 5),
+    ("a", "c"): Fraction(1, 10),
+}
+model = AnnotatedEvaluator().evaluate(
+    AnnotatedProgram(facts={"stake": stakes}, rules=ownership),
+    semiring=RATIONAL,
+)
+# model.facts["own"][("a", "c")] == Fraction(3, 10)   # 1/10 + 1/2 * 2/5
+```
+
+Which facts each answer rests on, and in how many ways: give every input
+fact its own source variable and evaluate in `PROVENANCE`.
+
+```python
+from provenance_semiring import ProvenancePolynomial, derive_source_variable_id
+
+from gunray import PROVENANCE
+
+x = {
+    row: ProvenancePolynomial.variable(derive_source_variable_id("stake", repr(row), "filing"))
+    for row in stakes
+}
+model = AnnotatedEvaluator().evaluate(
+    AnnotatedProgram(facts={"stake": x}, rules=ownership),
+    semiring=PROVENANCE,
+)
+# model.facts["own"][("a", "c")] == x[("a", "c")] + x[("a", "b")] * x[("b", "c")]
+```
+
+Mapping that polynomial through any semiring homomorphism
+(`provenance_semiring.evaluate`) gives the same answer as evaluating in
+the target semiring directly (Green et al. 2007, Proposition 3.5, p. 3).
+
+Cycles in the ground data are refused. When ground tuples depend on each
+other in a loop, as in two companies holding stakes in each other, naive
+evaluation over `NATURAL`, `RATIONAL` or `PROVENANCE` never reaches a
+fixpoint (Abo Khamis et al. 2021, Theorem 1.2, p. 5; Example 4.2, p. 22),
+so the evaluator raises `NonConvergentAnnotationError` naming the tuples
+of the loop. `BOOLEAN` is absorptive (1 + a = 1) and iterates to its
+fixpoint. Negated atoms must name a lower stratum and only filter
+matches. Comparisons read key columns only, since a value is not a
+column.
 
 ## Compare marking policies
 

@@ -18,6 +18,7 @@ from ._internal import (
     _negative_body_holds,
     _normalize_rules,
     _order_positive_body,
+    _seminaive_delta_overrides,
     _validate_program,
 )
 from .compiled import (
@@ -124,20 +125,9 @@ def _evaluate_stratum(
             for predicate, delta_relation in delta.items()
         }
         for rule in rules:
-            recursive_positions = [
-                index
-                for index, atom in enumerate(rule.positive_body)
-                if atom.predicate in stratum_predicates
-            ]
-            for delta_offset, delta_position in enumerate(recursive_positions):
-                atom = rule.positive_body[delta_position]
-                delta_rows = delta.get(atom.predicate)
-                if delta_rows is None or not delta_rows:
-                    continue
-                overrides = {delta_position: delta_rows}
-                for earlier_position in recursive_positions[:delta_offset]:
-                    earlier_atom = rule.positive_body[earlier_position]
-                    overrides[earlier_position] = previous_only[earlier_atom.predicate]
+            for delta_position, overrides in _seminaive_delta_overrides(
+                rule, stratum_predicates, delta, previous_only
+            ):
                 apply_rule_with_overrides(
                     rule,
                     model,
@@ -149,7 +139,9 @@ def _evaluate_stratum(
                     compiled_rule_cache=compiled_rule_cache,
                     derivations=derivations,
                 )
-            if recursive_positions or not first_iteration:
+            if not first_iteration or any(
+                atom.predicate in stratum_predicates for atom in rule.positive_body
+            ):
                 continue
             apply_rule_with_overrides(
                 rule,
